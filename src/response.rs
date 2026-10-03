@@ -101,6 +101,18 @@ pub enum Response {
         entries: usize,
         path: PathBuf,
     },
+    Backup {
+        path: PathBuf,
+        files: usize,
+        missing: Vec<String>,
+    },
+    Archive {
+        path: PathBuf,
+        entries: usize,
+        media: usize,
+        missing: usize,
+        metadata_errors: usize,
+    },
     Sandbox(PathBuf),
     Rendered(Vec<u8>),
 }

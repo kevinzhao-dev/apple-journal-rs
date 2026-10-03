@@ -39,6 +39,55 @@ Replace `123` with an entry ID from `list`. `show` also reports attachment paths
 
 Run `journal-rs --help` for all commands, or `journal-rs <command> --help` for options.
 
+### Daily readable archive
+
+`export` writes readable text but leaves media at its original paths. `archive`
+maintains an incremental directory that people and file-reading agents can use:
+`INDEX.md`, one Markdown and JSON file per active entry, content-addressed
+media with relative links, and a `manifest.json` listing missing local files.
+Earlier text versions remain in `history/`, and entries removed from Journal
+remain in `entries/`. The command never deletes archive files. It reads a
+consistent SQLite snapshot and does not modify Journal.
+
+```sh
+mkdir -m 700 "$HOME/JournalSync/Apple Journal Archive"
+journal-rs archive --dir "$HOME/JournalSync/Apple Journal Archive"
+scripts/install-daily-backup.sh "$HOME/JournalSync/Apple Journal Archive"
+```
+
+The installer requires an installed `journal-rs` on `PATH`. It registers a user
+LaunchAgent for 06:30 local time and runs the first backup when loaded. Check
+`~/Library/Logs/journal-rs/daily-backup.log` and `manifest.json` after the first
+run. Point the job directly at an existing Google Drive sync folder to avoid a
+second local archive. Google Drive for desktop may continue uploading after the
+job exits. A local folder selected under
+Google Drive's "Folders from your computer" appears in Drive's Computers area;
+the Markdown and JSON files can be searched and read by agents with access to
+that Drive account. `INDEX.md` is the starting point. To stop the job:
+
+```sh
+launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.journal-rs.daily-backup.plist"
+rm "$HOME/Library/LaunchAgents/com.journal-rs.daily-backup.plist"
+```
+
+The destination must already exist. If you use an external volume, check that
+it is mounted at the expected path before relying on a scheduled run. If the
+background job cannot read Journal, grant the `journal-rs` executable Full Disk
+Access. The manifest's `complete` field is false when referenced media are
+absent locally. Journal media stored only in iCloud cannot be downloaded by this
+tool; make it available on the Mac before expecting a complete archive. To
+share it with other agents, sync this directory to a storage service they can
+access, or give them filesystem access. Treat every file as private journal
+material.
+
+### Raw database snapshot
+
+`backup --dir EXISTING_DIRECTORY` separately preserves the SQLite database,
+`Attachments`, and external metadata in a new timestamped directory. It is
+useful for low-level recovery and keeps Apple's private format, so it is not
+the recommended format for everyday reading. On APFS it uses copy-on-write
+clones for media when available; `manifest.json` reports missing local files.
+
 ### Agent skills
 
 This checkout includes [AGENTS.md](AGENTS.md) and three repository skills in

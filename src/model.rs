@@ -188,13 +188,29 @@ pub struct EntryDetail {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Metadata {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "visits")]
     visits_data: Vec<VisitMetadata>,
     duration: Option<f64>,
     #[serde(default)]
     transcript_segments: Vec<Transcript>,
     indexable_content: Option<String>,
     data: Option<String>,
+}
+fn visits<'de, D>(deserializer: D) -> std::result::Result<Vec<VisitMetadata>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Shape {
+        Many(Vec<VisitMetadata>),
+        One(VisitMetadata),
+    }
+    Ok(match Option::<Shape>::deserialize(deserializer)? {
+        Some(Shape::Many(visits)) => visits,
+        Some(Shape::One(visit)) => vec![visit],
+        None => Vec::new(),
+    })
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

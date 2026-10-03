@@ -41,6 +41,49 @@ pub fn format(response: &Response, command: &Command) -> Result<Output> {
         Response::Export { entries, path } => {
             writeln!(text, "Wrote {entries} entries to {}", path.display())?
         }
+        Response::Backup {
+            path,
+            files,
+            missing,
+        } => {
+            writeln!(
+                text,
+                "Backed up database and {files} file(s) to {}",
+                path.display()
+            )?;
+            if !missing.is_empty() {
+                writeln!(
+                    text,
+                    "Incomplete: {} referenced file(s) are missing; see manifest.json",
+                    missing.len()
+                )?;
+            }
+        }
+        Response::Archive {
+            path,
+            entries,
+            media,
+            missing,
+            metadata_errors,
+        } => {
+            writeln!(
+                text,
+                "Archived {entries} readable entries and {media} new media file(s) in {}",
+                path.display()
+            )?;
+            if *missing > 0 {
+                writeln!(
+                    text,
+                    "Incomplete: {missing} local media file(s) are missing; see manifest.json"
+                )?;
+            }
+            if *metadata_errors > 0 {
+                writeln!(
+                    text,
+                    "Incomplete: {metadata_errors} entry asset metadata value(s) could not be decoded; see manifest.json"
+                )?;
+            }
+        }
         Response::Mutation { result, effects } => {
             match result {
                 MutationResult::Created {

@@ -78,6 +78,180 @@ fn files(path: &Path) -> usize {
         .sum()
 }
 #[test]
+fn complete_backup_preserves_text_media_external_metadata_and_wal() {
+    let f = Fixture::new();
+    let media = f.dir.path().join("clip.mov");
+    fs::write(&media, b"fixture movie").unwrap();
+    f.ok(&[
+        "write",
+        "--body",
+        "備份內容",
+        "--media",
+        media.to_str().unwrap(),
+    ]);
+    let ext = f.dir.path().join(".moments_SUPPORT/_EXTERNAL_DATA");
+    fs::create_dir_all(&ext).unwrap();
+    fs::write(ext.join("META"), br#"{"duration":1.0}"#).unwrap();
+    let db = f.db();
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+        .unwrap();
+    db.execute("INSERT INTO ZJOURNALENTRYASSETMO(Z_PK,ZENTRY,ZASSETTYPE,ZASSETMETADATA) VALUES(99,1,'audio',?)", [b"\x02META\0".as_slice()]).unwrap();
+    let backups = tempfile::tempdir().unwrap();
+    let root = backups.path();
+    let source_before = fs::read(f.path()).unwrap();
+    f.ok(&["backup", "--dir", root.to_str().unwrap()]);
+    let backup = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(backup.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["complete"], true);
+    assert_eq!(manifest["missing_attachments"], json!([]));
+    assert_eq!(fs::read(f.path()).unwrap(), source_before);
+    assert_eq!(
+        fs::read(backup.join(".moments_SUPPORT/_EXTERNAL_DATA/META")).unwrap(),
+        br#"{"duration":1.0}"#
+    );
+    let restored = Command::new(BIN)
+        .arg("--db")
+        .arg(backup.join("moments.sqlite"))
+        .args(["show", "1", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        restored.status.success(),
+        "{}",
+        String::from_utf8_lossy(&restored.stderr)
+    );
+    let entry: Value = serde_json::from_slice(&restored.stdout).unwrap();
+    assert_eq!(entry["text"], "備份內容");
+    assert_eq!(entry["assets"][0]["files"][0]["exists"], true);
+    assert_eq!(entry["assets"][1]["duration"], 1.0);
+}
+
+#[test]
+fn backup_manifest_reports_missing_local_attachment() {
+    let f = Fixture::new();
+    f.ok(&["write", "--body", "with missing media"]);
+    f.db().execute("INSERT INTO ZJOURNALENTRYASSETFILEATTACHMENTMO(Z_PK,ZFILEPATH) VALUES(1,'not-downloaded.jpg')", []).unwrap();
+    let backups = tempfile::tempdir().unwrap();
+    let root = backups.path();
+    let output = f.ok(&["backup", "--dir", root.to_str().unwrap()]);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Incomplete"));
+    let backup = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(backup.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["complete"], false);
+    assert_eq!(
+        manifest["missing_attachments"],
+        json!(["not-downloaded.jpg"])
+    );
+}
+
+#[test]
+fn readable_archive_is_incremental_and_keeps_prior_text_versions() {
+    let f = Fixture::new();
+    let media = f.dir.path().join("clip.mov");
+    fs::write(&media, b"fixture movie").unwrap();
+    f.ok(&[
+        "write",
+        "--title",
+        "旅途",
+        "--body",
+        "第一版內容",
+        "--media",
+        media.to_str().unwrap(),
+    ]);
+    let uuid = f.json(&["show", "1", "--json"])["uuid"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let archive = tempfile::tempdir().unwrap();
+    let root = archive.path().to_str().unwrap();
+    f.ok(&["archive", "--dir", root]);
+    let entry = archive.path().join("entries").join(format!("{uuid}.md"));
+    let first = fs::read_to_string(&entry).unwrap();
+    assert!(first.contains("第一版內容"));
+    assert!(first.contains("../media/"));
+    assert_eq!(files(&archive.path().join("media")), 1);
+    f.ok(&["archive", "--dir", root]);
+    assert_eq!(files(&archive.path().join("media")), 1);
+    assert_eq!(files(&archive.path().join("history")), 0);
+    let archived_media = fs::read_dir(archive.path().join("media"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(&archived_media, b"corrupt").unwrap();
+    f.ok(&["archive", "--dir", root]);
+    assert_eq!(fs::read(&archived_media).unwrap(), b"fixture movie");
+    f.ok(&["edit", "1", "--body", "第二版內容"]);
+    f.ok(&["archive", "--dir", root]);
+    assert!(fs::read_to_string(&entry).unwrap().contains("第二版內容"));
+    assert!(
+        fs::read_dir(archive.path().join("history"))
+            .unwrap()
+            .any(|item| fs::read_to_string(item.unwrap().path())
+                .unwrap()
+                .contains("第一版內容"))
+    );
+    f.ok(&["delete", "1"]);
+    f.ok(&["archive", "--dir", root]);
+    assert!(
+        entry.exists(),
+        "previously archived entries must remain searchable"
+    );
+}
+
+#[test]
+fn readable_archive_marks_missing_media_in_manifest() {
+    let f = Fixture::new();
+    f.ok(&["write", "--body", "media not local"]);
+    f.db()
+        .execute(
+            "INSERT INTO ZJOURNALENTRYASSETMO(Z_PK,ZENTRY,ZASSETTYPE) VALUES(1,1,'photo')",
+            [],
+        )
+        .unwrap();
+    f.db().execute("INSERT INTO ZJOURNALENTRYASSETFILEATTACHMENTMO(Z_PK,ZASSET,ZFILEPATH) VALUES(1,1,'not-downloaded.jpg')", []).unwrap();
+    let archive = tempfile::tempdir().unwrap();
+    let output = f.ok(&["archive", "--dir", archive.path().to_str().unwrap()]);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Incomplete"));
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(archive.path().join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["complete"], false);
+    assert_eq!(manifest["missing_files"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn readable_archive_keeps_text_and_files_when_asset_metadata_is_invalid() {
+    let f = Fixture::new();
+    f.ok(&["write", "--body", "keep this text"]);
+    f.db().execute("INSERT INTO ZJOURNALENTRYASSETMO(Z_PK,ZENTRY,ZASSETTYPE,ZASSETMETADATA) VALUES(1,1,'multiPinMap',?)", [b"\x01{\"visitsData\":\"invalid\"}".as_slice()]).unwrap();
+    f.db().execute("INSERT INTO ZJOURNALENTRYASSETFILEATTACHMENTMO(Z_PK,ZASSET,ZFILEPATH) VALUES(1,1,'image.jpg')", []).unwrap();
+    fs::write(f.dir.path().join("Attachments/image.jpg"), b"media").unwrap();
+    let archive = tempfile::tempdir().unwrap();
+    f.ok(&["archive", "--dir", archive.path().to_str().unwrap()]);
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(archive.path().join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["metadata_errors"].as_array().unwrap().len(), 1);
+    assert_eq!(files(&archive.path().join("media")), 1);
+    let uuid = f.json(&["list", "--json"])[0]["uuid"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let entry =
+        fs::read_to_string(archive.path().join("entries").join(format!("{uuid}.md"))).unwrap();
+    assert!(entry.contains("keep this text"));
+}
+#[test]
+fn map_asset_accepts_one_visit_object() {
+    let f = Fixture::new();
+    f.ok(&["write", "--body", "one place"]);
+    f.db().execute("INSERT INTO ZJOURNALENTRYASSETMO(Z_PK,ZENTRY,ZASSETTYPE,ZASSETMETADATA) VALUES(1,1,'multiPinMap',?)", [b"\x01{\"visitsData\":{\"placeName\":\"Park\",\"latitude\":25.0,\"longitude\":121.0}}".as_slice()]).unwrap();
+    let entry = f.json(&["show", "1", "--json"]);
+    assert_eq!(entry["assets"][0]["places"][0]["name"], "Park");
+}
+#[test]
 fn unicode_dates_and_deleted_lifecycle() {
     let f = Fixture::new();
     f.ok(&[

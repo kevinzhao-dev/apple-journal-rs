@@ -33,6 +33,10 @@ pub enum Command {
     Show(ShowRequest),
     Search(SearchRequest),
     Export(ExportRequest),
+    /// Back up the database, local attachments, and external metadata.
+    Backup(BackupRequest),
+    /// Maintain a readable, append-only Markdown and media archive.
+    Archive(ArchiveRequest),
     Stats(JsonOptions),
     Journals(JsonOptions),
     Deleted(JsonOptions),
@@ -106,6 +110,18 @@ pub struct ExportRequest {
     pub dir: PathBuf,
     #[arg(long, value_enum, default_value = "md")]
     pub format: ExportFormat,
+}
+#[derive(Debug, Args)]
+pub struct BackupRequest {
+    /// Existing directory in which to create a new timestamped backup.
+    #[arg(long, value_parser=parse_path)]
+    pub dir: PathBuf,
+}
+#[derive(Debug, Args)]
+pub struct ArchiveRequest {
+    /// Existing directory for the readable archive.
+    #[arg(long, value_parser=parse_path)]
+    pub dir: PathBuf,
 }
 #[derive(Debug, Args)]
 pub struct AuditRequest {

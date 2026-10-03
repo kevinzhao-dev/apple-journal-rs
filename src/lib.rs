@@ -1,4 +1,6 @@
 //! Apple Journal operations, independent of terminal output.
+mod archive;
+mod backup;
 pub mod cli;
 mod codec;
 mod export;
@@ -25,6 +27,8 @@ pub fn execute(path: &Path, command: &Command) -> Result<Response> {
         Command::Mcp => anyhow::bail!("use mcp::serve to start the MCP transport"),
         Command::Sandbox(a) => Ok(Response::Sandbox(store::sandbox(a)?)),
         Command::Export(a) => export::run(&path, a),
+        Command::Backup(a) => backup::run(&path, a),
+        Command::Archive(a) => archive::run(&path, a),
         Command::Render(_)
         | Command::Write(_)
         | Command::Edit(_)
