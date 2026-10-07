@@ -55,8 +55,14 @@ journal-rs archive --dir "$HOME/JournalSync/Apple Journal Archive"
 scripts/install-daily-backup.sh "$HOME/JournalSync/Apple Journal Archive"
 ```
 
-The installer requires an installed `journal-rs` on `PATH`. It registers a user
-LaunchAgent for 06:30 local time and runs the first backup when loaded. Check
+The installer requires an installed `journal-rs` on `PATH` and Python 3. It
+registers a user LaunchAgent for 06:30 local time and checks the archive when
+loaded. Journal's protected files can be unreadable while the Mac is locked.
+The job retries every 30 minutes until a complete archive covers the latest
+06:30 deadline, then skips further checks until the next deadline. An incomplete
+manifest also keeps retries enabled. A separate retry job asks launchd to start
+the original executable, preserving its Full Disk Access identity. The helper
+lives in `~/Library/Application Support/journal-rs/`, outside the sync folder. Check
 `~/Library/Logs/journal-rs/daily-backup.log` and `manifest.json` after the first
 run. Point the job directly at an existing Google Drive sync folder to avoid a
 second local archive. Google Drive for desktop may continue uploading after the
@@ -67,7 +73,9 @@ that Drive account. `INDEX.md` is the starting point. To stop the job:
 
 ```sh
 launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.journal-rs.daily-backup.plist"
+launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.journal-rs.daily-backup-retry.plist"
 rm "$HOME/Library/LaunchAgents/com.journal-rs.daily-backup.plist"
+rm "$HOME/Library/LaunchAgents/com.journal-rs.daily-backup-retry.plist"
 ```
 
 The destination must already exist. If you use an external volume, check that
@@ -151,6 +159,7 @@ Most of the code is Rust. The Swift bridge handles RTF, image resizing, and link
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+python3 -B -m unittest discover -s tests -p test_daily_backup.py
 bash scripts/test-upstream.sh
 ```
 

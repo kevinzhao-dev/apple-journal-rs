@@ -26,6 +26,10 @@ jobs:
         run: bash scripts/build-reference.sh
       - name: Tests, parity and coverage
         run: bash scripts/coverage.sh
+      - name: Daily backup scheduling
+        run: |
+          bash -n scripts/install-daily-backup.sh
+          python3 -B -m unittest discover -s tests -p test_daily_backup.py
       - name: Publish coverage summary
         if: always()
         run: |
