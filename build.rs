@@ -13,7 +13,11 @@ fn main() {
         .args(["--find", "swiftc"])
         .output()
         .expect("Xcode command line tools required");
-    assert!(compiler.status.success());
+    assert!(
+        compiler.status.success(),
+        "cannot locate Swift compiler: {}\nCheck `xcode-select -p` and `xcrun --find swiftc`. If a working Command Line Tools installation is available, set DEVELOPER_DIR=/Library/Developer/CommandLineTools before running Cargo.",
+        String::from_utf8_lossy(&compiler.stderr).trim()
+    );
     let compiler = PathBuf::from(String::from_utf8(compiler.stdout).unwrap().trim());
     let runtime = compiler
         .parent()

@@ -13,6 +13,39 @@ cargo install --path . --locked
 journal-rs --help
 ```
 
+Cargo installs the binary in `~/.cargo/bin` by default. If your shell cannot find
+`journal-rs`, add that directory to `PATH` (for example, `source "$HOME/.cargo/env"`).
+
+If building fails in `xcrun`, `swiftc`, or the linker, check the selected Apple
+toolchain:
+
+```sh
+xcode-select -p
+xcrun --find swiftc
+```
+
+An Xcode installation awaiting license acceptance can block these commands even
+when standalone Command Line Tools are installed. To use those tools for this
+checkout, first verify them:
+
+```sh
+DEVELOPER_DIR=/Library/Developer/CommandLineTools xcrun --find swiftc
+DEVELOPER_DIR=/Library/Developer/CommandLineTools xcrun --show-sdk-path
+```
+
+Then add the following to `.cargo/config.toml` (create it if absent, or merge it
+into an existing `[env]` section). This local file is ignored by Git:
+
+```toml
+[env]
+DEVELOPER_DIR = { value = "/Library/Developer/CommandLineTools", force = false }
+```
+
+Run Cargo from this checkout so it loads the configuration. It applies to Rust,
+the linker, and the Swift bridge; an explicitly set `DEVELOPER_DIR` still takes
+precedence. Retry `cargo install --path . --locked`, then `journal-rs --help`.
+This leaves the system-wide Xcode selection unchanged.
+
 To access your journal, give your terminal **Full Disk Access** in **System Settings → Privacy & Security**. If you run the CLI through another app, give that app access too.
 
 By default, it reads Apple's Journal database at:
