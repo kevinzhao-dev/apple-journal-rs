@@ -77,6 +77,96 @@ fn files(path: &Path) -> usize {
         .map(|p| if p.is_dir() { files(&p) } else { 1 })
         .sum()
 }
+
+// Synthetic Coherence string table, matching the framing emitted by macOS 26:
+// an eight-byte CRDT header, protobuf field 6, then repeated UTF-8 field 2.
+fn journal_name_blob(name: &str) -> Vec<u8> {
+    fn bytes(field: u8, value: &[u8]) -> Vec<u8> {
+        let mut out = vec![field << 3 | 2];
+        let mut len = value.len();
+        while len >= 128 {
+            out.push((len as u8 & 0x7f) | 0x80);
+            len >>= 7;
+        }
+        out.push(len as u8);
+        out.extend_from_slice(value);
+        out
+    }
+    let mut table = bytes(2, name.as_bytes());
+    table.extend(bytes(2, b"title"));
+    let mut blob = b"crdt\x05\0\0\0".to_vec();
+    blob.extend(bytes(6, &table));
+    blob
+}
+
+#[test]
+fn journal_names_preserve_unicode_and_support_cli_and_mcp_filters() {
+    let f = Fixture::new();
+    f.ok(&["write", "--title", "Synthetic entry", "--body", "fixture"]);
+    let long_name = "旅".repeat(50);
+    let names = [
+        "Test Journal",
+        "測試旅程 2026",
+        "Codex 測試筆記",
+        "旅",
+        "A",
+        "café 🏕️ e\u{301}",
+        "subtitle title 日記",
+        // A printable protobuf length must never become part of the name.
+        "123456789012345678901234567890123456789012345678",
+        &long_name,
+    ];
+    for (i, name) in names.iter().enumerate() {
+        let pk = i as i64 + 2;
+        f.db().execute(
+            "insert into ZJOURNALMO(Z_PK,Z_ENT,ZUSERDELETED,ZMERGEABLEATTRIBUTES) values(?,6,0,?)",
+            params![pk, journal_name_blob(name)],
+        ).unwrap();
+    }
+    f.db()
+        .execute(
+            "insert into Z_5JOURNALS(Z_5ENTRIES,Z_6JOURNALS) values(1,3)",
+            [],
+        )
+        .unwrap();
+    let before = fs::read(f.path()).unwrap();
+    let journals = f.json(&["journals", "--json"]);
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(journals[i + 1]["name"], *name);
+    }
+    assert!(
+        String::from_utf8(f.ok(&["journals"]).stdout)
+            .unwrap()
+            .contains(names[1])
+    );
+    assert_eq!(
+        f.json(&["list", "--journal", names[1], "--json"])[0]["id"],
+        1
+    );
+    assert_eq!(f.json(&["list", "--journal", "3", "--json"])[0]["id"], 1);
+    assert_eq!(
+        f.json(&["search", "fixture", "--journal", names[1], "--json"])[0]["id"],
+        1
+    );
+    let mut mcp = McpClient::start(&f.path());
+    let journals = mcp.data("list_journals", json!({}));
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(journals["journals"][i + 1]["name"], *name);
+    }
+    assert_eq!(
+        mcp.data("list_entries", json!({"journal": names[1]}))["entries"][0]["id"],
+        1
+    );
+    assert_eq!(
+        mcp.data(
+            "search_entries",
+            json!({"query": "fixture", "journal": names[1]})
+        )["total"],
+        1
+    );
+    assert_eq!(fs::read(f.path()).unwrap(), before);
+}
+
 #[test]
 fn complete_backup_preserves_text_media_external_metadata_and_wal() {
     let f = Fixture::new();
@@ -100,7 +190,7 @@ fn complete_backup_preserves_text_media_external_metadata_and_wal() {
     let root = backups.path();
     let source_before = fs::read(f.path()).unwrap();
     f.ok(&["backup", "--dir", root.to_str().unwrap()]);
-    let backup = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
+    let backup = fs::read_dir(root).unwrap().next().unwrap().unwrap().path();
     let manifest: Value =
         serde_json::from_slice(&fs::read(backup.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["complete"], true);
@@ -136,7 +226,7 @@ fn backup_manifest_reports_missing_local_attachment() {
     let root = backups.path();
     let output = f.ok(&["backup", "--dir", root.to_str().unwrap()]);
     assert!(String::from_utf8_lossy(&output.stdout).contains("Incomplete"));
-    let backup = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
+    let backup = fs::read_dir(root).unwrap().next().unwrap().unwrap().path();
     let manifest: Value =
         serde_json::from_slice(&fs::read(backup.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["complete"], false);
@@ -960,9 +1050,18 @@ fn mcp_reads_filters_pages_errors_and_never_writes() {
     ] {
         f.ok(&["write", "--date", date, "--title", title, "--body", text]);
     }
-    f.db().execute_batch("update ZJOURNALENTRYMO set ZRECENTLYDELETED=1 where Z_PK=5;
-        insert into ZJOURNALMO(Z_PK,Z_ENT,ZUSERDELETED,ZMERGEABLEATTRIBUTES) values(2,6,0,X'637264740054726176656C007469746C6500');
-        insert into Z_5JOURNALS(Z_5ENTRIES,Z_6JOURNALS) values(3,2);").unwrap();
+    f.db()
+        .execute_batch(
+            "update ZJOURNALENTRYMO set ZRECENTLYDELETED=1 where Z_PK=5;
+        insert into Z_5JOURNALS(Z_5ENTRIES,Z_6JOURNALS) values(3,2);",
+        )
+        .unwrap();
+    f.db()
+        .execute(
+            "insert into ZJOURNALMO(Z_PK,Z_ENT,ZUSERDELETED,ZMERGEABLEATTRIBUTES) values(2,6,0,?)",
+            [journal_name_blob("Travel")],
+        )
+        .unwrap();
     let before = fs::read(f.path()).unwrap();
     let mut mcp = McpClient::start(&f.path());
     let tools = mcp.request("tools/list", json!({}));

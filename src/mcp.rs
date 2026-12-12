@@ -277,7 +277,7 @@ impl JournalServer {
     }
 
     #[tool(
-        description = "List journal IDs, decoded names, default status and entry counts. Chinese names may decode incorrectly; use numeric IDs for filtering. Counts include empty entries and exclude tips.",
+        description = "List journal IDs, UTF-8 names, default status and entry counts. Unrecognized name data falls back to Journal; use numeric IDs when names are ambiguous. Counts include empty entries and exclude tips.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

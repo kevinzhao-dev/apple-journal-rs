@@ -23,9 +23,10 @@ db.execute("""insert into ZJOURNALMO
               values (1, 6, 1, 1, -10, 1, 0, ?)""",
            (uuid.UUID("01000000-0000-0000-0000-000000000000").bytes,))
 
-# A second journal named "Test Journal" so journal-targeting tests run. The
-# name lives in the CRDT blob as the printable string preceding "title".
-blob = b"crdt\x00" + b"Test Journal" + b"\x00" + b"title" + b"\x00"
+# A synthetic Coherence string table for a second journal, "Test Journal".
+# The header is followed by protobuf field 6, whose field 2 strings hold the
+# name and title key. This is read-test data, not an app-authored merge history.
+blob = b"crdt\x05\x00\x00\x00\x32\x15\x12\x0cTest Journal\x12\x05title"
 db.execute("""insert into ZJOURNALMO
               (Z_PK, Z_ENT, Z_OPT, ZISUPLOADEDTOCLOUD, ZSORTCATEGORY, ZSORTORDER, ZUSERDELETED,
                ZID, ZMERGEABLEATTRIBUTES)

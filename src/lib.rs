@@ -5,6 +5,7 @@ pub mod cli;
 mod codec;
 mod export;
 mod input;
+mod journal_name;
 mod markdown;
 pub mod mcp;
 pub mod model;

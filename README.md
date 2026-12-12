@@ -146,7 +146,7 @@ The CLI also backs up the database before a live write and applies database chan
 
 ### Known limitations
 
-- Chinese journal names may not decode correctly. CLI entry output does not include journal membership; MCP entry output includes numeric `journal_ids`. Changes to custom journal membership must be finalized in Journal.app to sync.
+- Journal names are read as UTF-8 from Apple's private CRDT string table. Missing or unrecognized name data falls back to `Journal`; use numeric IDs when names are ambiguous. CLI entry output does not include journal membership; MCP entry output includes numeric `journal_ids`. Changes to custom journal membership must be finalized in Journal.app to sync.
 - Attachments must be available locally; the CLI does not download them from iCloud. `sandbox` copies the database without images or other external data, so it is not a complete backup.
 - Dates use the local time zone. `--until 2024-12-31` ends at 00:00 on that day.
 - Apple's private database format may change with OS updates. Reads copy the database and its WAL/SHM files; concurrent updates can produce an inconsistent snapshot.

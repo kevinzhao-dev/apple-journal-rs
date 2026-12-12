@@ -403,17 +403,11 @@ pub(crate) fn journals(db: &Connection) -> Result<Vec<Journal>> {
         |r| {
             let blob = r.get::<_, Option<Vec<u8>>>(1)?;
             let category = r.get::<_, Option<f64>>(2)?;
-            let mut name = "Journal".to_owned();
-            if let Some(b) = &blob {
-                let runs = b
-                    .split(|b| !(0x20..0x7f).contains(b))
-                    .filter(|s| s.len() >= 3)
-                    .map(|s| String::from_utf8_lossy(s).into_owned())
-                    .collect::<Vec<_>>();
-                if let Some(i) = runs.iter().position(|s| s == "title").filter(|i| *i > 0) {
-                    name = runs[i - 1].clone();
-                }
-            }
+            let name = blob
+                .as_deref()
+                .and_then(crate::journal_name::decode)
+                .unwrap_or("Journal")
+                .to_owned();
             Ok(Journal {
                 pk: r.get(0)?,
                 name,
